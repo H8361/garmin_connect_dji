@@ -1,16 +1,18 @@
 **简体中文** | **English**
 
-# Controlling DJI Osmo Action 4 recording from a Garmin watch — detailed design
+# Controlling DJI Osmo Action recording from a Garmin watch — detailed design
 
-> Goal: start a workout on the watch → the Action 4 starts recording automatically; end the workout → recording stops automatically. The watch is the only device you touch — no phone, no camera buttons.
-> Date: 2026-10-26 (protocol chapter updated after implementation)
+> Goal: start a workout on the watch → the Action camera starts recording automatically; end the workout → recording stops automatically. The watch is the only device you touch — no phone, no camera buttons.
+> Date: 2026-10-26 (protocol chapter updated after implementation; 2026-12-19: multi-model + UI update)
 >
 > **Implementation status**: the code is complete per this design (`datafield/` data
 > field project + `testapp/` debug app + `shared/` protocol & client) and compiles
-> under Connect IQ 9.3.0 for all 37 target devices. During implementation the
+> under Connect IQ 9.3.0 for all 39 target devices. During implementation the
 > protocol was upgraded to the **official DJI R SDK protocol** (more authoritative
 > than the reverse-engineered Mimo protocol found in early research) — see
 > sections 4.2/4.3. The whole chain has been verified on a real FR255 + Action 4.
+> Camera model detection (Action 4 / 5 Pro / 6 / Osmo 360) and the single-line
+> status UI are implemented; only Action 4 + FR255 has been tested on hardware.
 
 ---
 
@@ -69,8 +71,8 @@ list**, which is the key to this design.
 │   └─ Data screen hosts [DJI AutoRec data field]                │
 │        ├─ timer start onStart/onTimerStart ──→ "start recording"   │
 │        ├─ timer stop/exit onStop ──────────→ "stop recording"      │
-│        └─ status display: link state / recording / battery;        │
-│           vibration on errors                                      │
+│        └─ status display: single line — model prefix + connecting/retry/     │
+│           connected, or red "Rec 0:15"; vibration on results                │
 │                    │  BLE central (GATT client)                    │
 └────────────────────┼───────────────────────────────────────────────┘
                      │ write fff5 (writeWithoutResponse) / fff4 notify
@@ -117,7 +119,8 @@ MIT, explicitly supporting **Osmo Action 4/5 Pro/6 and Osmo 360**), so the
 initially-researched reverse-engineered Mimo DUML(0x55) protocol
 (lib-osmo-ble, byte-verified only on Pocket 3) was dropped in favor of the
 official protocol: no PIN pairing, formal documentation, all command bytes
-available. Reference files kept in `refs/demo/`.
+available (protocol reference: the dji-sdk/Osmo-GPS-Controller-Demo repository
+linked above).
 
 **GATT (official ble.c / Q&A #1)**: service `0xFFF0`; `0xFFF4` notify (camera →
 watch; subscribe by writing 0x0001 to the CCCD); `0xFFF5` write (watch → camera;
@@ -162,9 +165,8 @@ frames — ignore those).
 ### 4.3 Command byte verification results
 
 The originally planned M1 "reverse-confirm" step was resolved directly by the
-official documentation (see `refs/demo/docs/protocol_CN.md` and
-`docs/protocol_data_segment_CN.md`). Only two items needed on-device
-confirmation (both handled in code with fallbacks):
+official documentation in the DJI demo repository linked above. Only two items
+needed on-device confirmation (both handled in code with fallbacks):
 ① the CIQ per-write limit is 20 bytes, so the 27-byte record command frame is
 sent in fragments (the camera reassembles the SOF-delimited stream — works in
 practice); ② reassembly of 56-byte status push notifications when the watch
@@ -182,11 +184,11 @@ MTU is small.
 - Permission: Bluetooth Low Energy.
 
 ```
-source/
-  CameraBLE.mc      — BleDelegate implementation: scan filter (Osmo name), pairing, state machine, auto-reconnect
-  DumlCodec.mc      — DUML frame build/parse: CRC8(0x31/0xEE), CRC16(0x1021/0x496C), msgid increment
-  RecordCommand.mc  — start/stop record command wrapper + response timeout resend (2x)
-  CamStatus.mc      — parse CameraStatus (~10Hz) telemetry on fff4: recording flag, battery
+shared/source/
+  DjiProtocol.mc    — 0xAA frame codec (CRC16/CRC32), command builders, status/model parsing
+  CameraClient.mc   — BleDelegate + state machine: scan, pair, auto-reconnect, send queue, heartbeat
+datafield/source/
+  DJIControlApp.mc  — AppBase entry shell (owns CameraClient lifecycle)
   DJIControlField.mc— DataField body: lifecycle triggers, status UI, vibration
 ```
 
@@ -269,7 +271,7 @@ class DJIControlField extends WatchUi.DataField {
    recording parameters (resolution/fps/stabilization) in advance — the watch
    only handles start/stop.
 4. Make sure the Mimo app is not connected to the camera (BLE single central).
-5. Storage/battery self-checks: the field can display battery from telemetry.
+5. Storage/battery self-checks: check the camera LCD before a long session (the field does not display battery/SD).
 
 ---
 
@@ -278,11 +280,11 @@ class DJIControlField extends WatchUi.DataField {
 | Phase | Content | Output | Estimate |
 |-------|---------|--------|----------|
 | M0 | Environment & feasibility self-check: watch on the GoPro app compatibility list; install CIQ SDK; sideload "Hello Data Field" | custom data field shows on watch | 0.5 day |
-| M1 | ~~Protocol verification~~ **done**: switched to the DJI official R SDK protocol; all command bytes from official docs; CRC verified with 11 official test frames (`refs/validate_crc.py`) | `refs/demo/` + implementation | 0 (done) |
-| M2 | Watch-side BLE: profile registration, scan/pair/bond reconnect, fff5 writes / fff4 subscribe | **implemented** (`CameraClient.mc`), pending device verification | coded |
-| M3 | Protocol codec + record commands + timeout resend + status push parsing | **implemented** (`DjiProtocol.mc`), pending device verification | coded |
-| M4 | Data field integration: onTimerStart/onTimerStop triggers, status UI, vibration, pause policy, error paths (camera off/disconnected/empty) | complete experience, invisible during workouts | 1–2 days |
-| M5 | Long-run field testing (weeks of real workouts), edge polishing; optional Connect IQ Store release | stable | 1 week (passive observation) |
+| M1 | ~~Protocol verification~~ **done**: switched to the DJI official R SDK protocol; all command bytes from official docs; CRC verified with 11 official test frames (`tools/validate_crc.py`) | implementation (`shared/`) | 0 (done) |
+| M2 | Watch-side BLE: profile registration, scan/pair/bond reconnect, fff5 writes / fff4 subscribe | **implemented** (`CameraClient.mc`), verified on FR255 + Action 4 | done |
+| M3 | Protocol codec + record commands + timeout resend + status push parsing | **implemented** (`DjiProtocol.mc`), verified on FR255 + Action 4 | done |
+| M4 | Data field integration: onTimerStart/onTimerStop triggers, status UI, vibration, pause policy, error paths (camera off/disconnected/empty) | **implemented** (`DJIControlField.mc`), single-line status UI | done |
+| M5 | Long-run field testing (weeks of real workouts), edge polishing; Connect IQ Store release | beta package + store assets ready | in progress |
 
 ---
 

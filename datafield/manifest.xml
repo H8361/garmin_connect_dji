@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <iq:manifest version="3" xmlns:iq="http://www.garmin.com/xml/connectiq">
-    <!-- DJI Action 4 拍录联动数据字段: 运动计时开始/结束自动控制相机录像 -->
+    <!-- DJI AutoRec 拍录联动数据字段: 运动计时开始/结束自动控制 DJI Osmo Action 系列相机录像 -->
     <iq:application id="8f3a5c21-6d47-4e9b-b2a8-1c5f0d9e7a31" type="datafield"
         name="@Strings.AppName" entry="DJIControlApp" launcherIcon="@Drawables.LauncherIcon"
         minApiLevel="5.1.0" version="0.1.0">
@@ -26,9 +26,9 @@
             <iq:product id="enduro3"/>
             <iq:product id="fr165"/>
             <iq:product id="fr165m"/>
-                        <iq:product id="fr255"/>
+            <iq:product id="fr255"/>
             <iq:product id="fr255s"/>
-<iq:product id="fr265"/>
+            <iq:product id="fr265"/>
             <iq:product id="fr265s"/>
             <iq:product id="fr57042mm"/>
             <iq:product id="fr57047mm"/>

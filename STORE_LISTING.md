@@ -89,13 +89,13 @@
 | 分类 | Utilities 或 Sports & Fitness（数据字段归类） |
 | 是否收集个人数据 | **No**（这是关键，能省掉大部分 GDPR 表单） |
 | 是否使用 Communications 权限 | No |
-| 隐私政策 URL | 指向上面「全文」发布的网页（GitHub Pages / 仓库 `PRIVACY.md` 的 raw 链接，或你自己的网页） |
+| 隐私政策 URL | 本仓库根目录的 `PRIVACY.md`（如 `https://raw.githubusercontent.com/H8361/garmin_connect_dji/master/PRIVACY.md`，或发布到 GitHub Pages 的页面） |
 | 截图 | 用 `icon/store/screenshot-*.png`（600×600，≤150 KB，按真机代码绘制：录制中红色 `■ Rec 0:15`、已连接 `A4 · connected`、连接中 `A4 · connecting`）|
 
 ## 上传前 checklist
 
-- [ ] 联系邮箱 `[你的联系邮箱]` 替换为真实地址（隐私政策全文里两处）
+- [ ] 联系邮箱占位符替换为真实地址（本文件 `[你的联系邮箱]` 与 `PRIVACY.md` 的 `[your email]`）
 - [ ] 确认 beta 包用 beta id 且勾选 "Beta App"，正式包用正式 id 不勾
 - [ ] 确认上传账号与 `developer_key.der` 匹配
-- [ ] 商店主图 `icon/store/app-icon-500.png`、设备图、Hero 图已上传
-- [ ] 真机截图已准备
+- [ ] 商店主图 `icon/store/app-icon-500.png`、设备图 `icon/store/device-icon-128.png`、Hero 图 `icon/store/hero-1440x720.png` 已上传
+- [ ] 详情页截图 `icon/store/screenshot-*.png` 已上传（按代码绘制的 3 张；如有可能再补真机拍屏）

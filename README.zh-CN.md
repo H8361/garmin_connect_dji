@@ -12,7 +12,7 @@
 
 - **自动联动**：进入运动（骑行/跑步等）后自动连接相机；计时开始→相机开录；计时结束→停录
 - **暂停不停止**：运动中途暂停（等红灯）不会打断录像，不产生碎片文件
-- **实时状态**：字段上显示连接状态、REC 红点、录制时长、相机电量、SD 卡剩余
+- **实时状态**：字段单行显示连接状态 `A4 · connecting` / `A4 · retry` / `A4 · connected`（机型前缀在识别后出现），录制中显示红色 `Rec 0:15` 与录制时长
 - **命令确认**：每条录像命令等待相机应答，失败自动重发，振动提示结果
 - **自动重连**：连接断开自动重扫重连；相机休眠时自动发"拍录键"唤醒并开录
 
@@ -59,7 +59,7 @@
 3. 相机开机（无线连接开启、亮屏、手机 Mimo 未连接）；
 4. 启动骑行计时 → 相机自动开录；结束保存 → 自动停录；**暂停计时不会打断录像**。
 
-字段页显示期间：REC 红点与录制时长实时显示；连接失败或命令异常有振动提示。
+字段单行显示：就绪时 `A4 · connected`，连接失败 `A4 · retry`（红色），录制中为红色 `Rec 0:15` 与录制时长。命令结果有振动提示；相机识别后显示机型前缀（`A4` / `A5P` / `A6` / `360`）。
 
 ## 从源码构建
 
@@ -80,8 +80,12 @@ build.bat fenix7       :: 指定其他机型
 原始命令：
 
 ```bash
-sdk/bin/monkeyc -f datafield/monkey.jungle -d fr255 -y developer_key.der -w -o bin/DJIFIELD.PRG
+sdk/bin/monkeyc -f datafield/monkey.jungle -d fr255 -y developer_key.der -w -r -o bin/DJIFIELD.PRG
 ```
+
+`-r` 会剥离 release PRG 中的调试符号（127 KB → 21 KB）；符号化仍可用同目录生成的 `.PRG.debug.xml`。
+
+商店包：`./package.sh` 生成覆盖 manifest 全部机型的 `bin/DJI-AutoRec.iq`（beta 包用 `./package-beta.sh`）。
 
 **开发者密钥必须是 RSA 4096 位**（生成与 DER 转换见下文踩坑清单）。
 编译产物通过 GitHub Releases 分发；`bin/` 已在 .gitignore 中。
@@ -122,13 +126,16 @@ sdk/bin/monkeydo bin/DJITEST.PRG fr255                 :: 加载测试 App
 ## 仓库结构
 
 ```
-datafield/   正式数据字段工程 (App 壳 + 视图)
-testapp/     调试 App 工程 (手动控制, 验证链路用)
-shared/      协议编解码 (DjiProtocol) + 相机客户端 (CameraClient)
-tools/       图标生成 / 崩溃日志符号化 / CRC 测试脚本与官方测试向量
-build.bat    Windows 一键编译
-build.sh     Linux/macOS/Git Bash 一键编译
-DESIGN.zh-CN.md  详细设计文档 (中文) / DESIGN.md (English)
+datafield/        正式数据字段工程 (App 壳 + 视图)
+testapp/          调试 App 工程 (手动控制, 验证链路用)
+shared/           协议编解码 (DjiProtocol) + 相机客户端 (CameraClient)
+tools/            图标/商店素材生成器、崩溃日志符号化、CRC 测试脚本与向量
+icon/store/       生成的 Connect IQ 商店素材 (应用图标、Hero 图、截图)
+build.bat/.sh     按机型一键编译 (Windows / Linux·macOS·Git Bash)
+package.bat/.sh   覆盖 manifest 全部机型的商店 .iq 打包 (含 beta 变体)
+STORE_LISTING.md  商店文案、隐私政策与上架清单
+PRIVACY.md        独立隐私政策（供商店隐私政策 URL 使用）
+DESIGN.zh-CN.md   详细设计文档 (中文) / DESIGN.md (English)
 ```
 
 ## 致谢与参考

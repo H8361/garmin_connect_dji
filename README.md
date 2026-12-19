@@ -14,7 +14,7 @@ Design notes: **[English](DESIGN.md)** | [简体中文](DESIGN.zh-CN.md)
 
 - **Auto-link**: connects to the camera when you enter a sport (cycling/running…); timer start → recording starts; timer stop → recording stops
 - **Pause-proof**: pausing the workout does NOT interrupt recording — no fragment files
-- **Live status**: REC dot, recording time, camera battery and free SD space on the field
+- **Live status**: single-line field status — `A4 · connecting` / `A4 · retry` / `A4 · connected` while linking (model prefix appears once identified), and a red `Rec 0:15` with elapsed recording time
 - **Acknowledged commands**: every record command waits for the camera's response, auto-retries, vibrates on result
 - **Auto-reconnect**: re-scans and reconnects after dropouts; wakes a sleeping camera with the "record key" event
 
@@ -65,8 +65,10 @@ app page in the Connect IQ Store and look at "Compatible Devices".
 4. Start the workout timer → the camera starts recording; stop/save → recording stops.
    **Pausing the timer does NOT stop recording.**
 
-The field page shows REC dot + recording time, camera battery and free SD space.
-Vibration patterns confirm command results.
+The field shows one line: `A4 · connected` when ready, `A4 · retry` (red) on a
+failed attempt, and a red `Rec 0:15` with the elapsed recording time while
+recording. Vibration patterns confirm command results. A device model prefix
+(`A4` / `A5P` / `A6` / `360`) appears once the camera has been identified.
 
 ## Building from source
 
@@ -88,8 +90,14 @@ build.bat fenix7       :: another device
 Raw command:
 
 ```bash
-sdk/bin/monkeyc -f datafield/monkey.jungle -d fr255 -y developer_key.der -w -o bin/DJIFIELD.PRG
+sdk/bin/monkeyc -f datafield/monkey.jungle -d fr255 -y developer_key.der -w -r -o bin/DJIFIELD.PRG
 ```
+
+`-r` strips debug symbols from the release PRG (127 KB → 21 KB); symbolication
+still works via the `.PRG.debug.xml` emitted next to it.
+
+Store package: `./package.sh` builds `bin/DJI-AutoRec.iq` for all manifest
+devices (use `./package-beta.sh` for the beta package).
 
 **The developer key must be RSA 4096-bit** (generation and DER conversion in the
 pitfalls list below). Build artifacts are distributed via GitHub Releases; `bin/`
@@ -140,13 +148,16 @@ crashes on any text rendering, the real watch is unaffected).
 ## Repository layout
 
 ```
-datafield/   Production data field (App shell + view)
-testapp/     Debug app (manual control, link verification)
-shared/      Protocol codec (DjiProtocol) + camera client (CameraClient)
-tools/       Icon generator / crash-log symbolication / CRC tests + vectors
-build.bat    Windows one-shot build
-build.sh     Linux/macOS/Git Bash one-shot build
-DESIGN.md    Design notes (EN) / DESIGN.zh-CN.md (中文)
+datafield/        Production data field (App shell + view)
+testapp/          Debug app (manual control, link verification)
+shared/           Protocol codec (DjiProtocol) + camera client (CameraClient)
+tools/            Icon/store-asset generators, crash-log symbolication, CRC tests
+icon/store/       Generated Connect IQ Store assets (icon, hero, screenshots)
+build.bat/.sh     One-shot build per device (Windows / Linux-macOS-Git Bash)
+package.bat/.sh   Store .iq package for all manifest devices (beta variants too)
+STORE_LISTING.md  Store listing copy, privacy policy, submission checklist
+PRIVACY.md        Standalone privacy policy (for the store privacy URL)
+DESIGN.md         Design notes (EN) / DESIGN.zh-CN.md (中文)
 ```
 
 ## Credits & references

@@ -1,15 +1,16 @@
 **简体中文** | [English](DESIGN.md)
 
-# Garmin 手表联动控制 DJI Osmo Action 4 录像 — 详细实现方案
+# Garmin 手表联动控制 DJI Osmo Action 系列录像 — 详细设计
 
-> 目标：手表上开始运动 → Action 4 自动开始录像；手表上结束运动 → Action 4 自动停止录像。
+> 目标：手表上开始运动 → Action 相机自动开始录像；手表上结束运动 → 相机自动停止录像。
 > 全程只操作手表，不碰相机、不掏手机。
-> 日期：2026-10-26（编码实现后已更新协议章节）
+> 日期：2026-10-26（编码实现后已更新协议章节；2026-12-19 增补多机型与 UI 更新）
 >
 > **实现状态**：代码已按本方案完成（`datafield/` 数据字段工程 + `testapp/` 调试 App +
-> `shared/` 协议与客户端），并已在 Connect IQ 9.3.0 下对全部 37 个目标机型**编译通过**
+> `shared/` 协议与客户端），并已在 Connect IQ 9.3.0 下对全部 39 个目标机型**编译通过**
 > （产物在 `bin/`）。协议随后续调研升级为 **DJI 官方 R SDK 协议**（比最初调研到的
-> Mimo 逆向协议更权威），详见第 4.2/4.3 节。待办：真机联调（README 验证清单）。
+> Mimo 逆向协议更权威），详见第 4.2/4.3 节。已在 FR255 + Action 4 上端到端验证；
+> 多机型识别（Action 4 / 5 Pro / 6 / Osmo 360）与单行状态 UI 已实现，真机仅验证过 Action 4 + FR255。
 
 ---
 
@@ -48,7 +49,8 @@ BLE 能力的大致门槛：`Toybox.BluetoothLowEnergy` 模块自 API 3.1.0 起�
 │   └─ 数据屏幕挂载 [DJI AutoRec 数据字段]                        │
 │        ├─ 计时开始 onStart/onTimerStart ──→ 发送"开始录像" DUML 命令 │
 │        ├─ 计时停止/退出 onStop ──────────→ 发送"停止录像" DUML 命令  │
-│        └─ 状态显示：连接状态 / 录制中 / 相机电量；异常振动提醒        │
+│        └─ 状态显示：单行「机型前缀 + connecting/retry/connected」或红色        │
+│           「Rec 0:15」；振动提示命令结果                                    │
 │                    │  BLE central（GATT client）                    │
 └────────────────────┼───────────────────────────────────────────────┘
                      │ 写 fff5 (writeWithoutResponse) / 收 fff4 notify
@@ -79,7 +81,7 @@ BLE 能力的大致门槛：`Toybox.BluetoothLowEnergy` 模块自 API 3.1.0 起�
 （[dji-sdk/Osmo-GPS-Controller-Demo](https://github.com/dji-sdk/Osmo-GPS-Controller-Demo)，
 MIT，明确支持 **Osmo Action 4 / 5 Pro / 6、Osmo 360**），故放弃最初调研到的
 Mimo 逆向 DUML(0x55) 协议（lib-osmo-ble，仅 Pocket 3 逐字节验证），改用官方协议：
-无需 PIN 配对、有正式文档、命令字节全部可得。参考文件已存于 `refs/demo/`。
+无需 PIN 配对、有正式文档、命令字节全部可得（协议参考：上文链接的 dji-sdk/Osmo-GPS-Controller-Demo 仓库）。
 
 **GATT（官方 ble.c / Q&A #1）**：服务 `0xFFF0`；`0xFFF4` notify（收相机数据，写 CCCD
 0x0001 订阅）；`0xFFF5` write（发命令，带/不带响应均可，官方按命令类型区分）。
@@ -116,8 +118,8 @@ Action 5 Pro=0xFF44、Osmo 360=0xFF66、Action 6=0xFF55。
 
 ### 4.3 命令字节确认结果
 
-原计划的 M1"逆向确认"已由官方文档直接解决（见 `refs/demo/docs/protocol_CN.md` 与
-`docs/protocol_data_segment_CN.md`）。剩余需真机确认的只有两点（代码已做兜底）：
+原计划的 M1"逆向确认"已由官方文档直接解决（见上文 DJI 官方 Demo 仓库的协议文档）。
+剩余需真机确认的只有两点（代码已做兜底）：
 ① CIQ 单次 GATT 写上限 20 字节，27 字节的录像命令帧需分片写入（相机按 SOF 流式重组，
 理论上可行）；② 56 字节的状态推送通知在手表 MTU 较小时的分片重组。
 
@@ -131,12 +133,12 @@ Action 5 Pro=0xFF44、Osmo 360=0xFF66、Action 6=0xFF55。
 - 权限：Bluetooth Low Energy。
 
 ```
-source/
-  CameraBLE.mc      — BleDelegate 实现：扫描过滤(Osmo广播名)、配对、连接状态机、自动重连
-  DumlCodec.mc      — DUML 帧构造/解析：CRC8(0x31/0xEE)、CRC16(0x1021/0x496C)、msgid 自增
-  RecordCommand.mc  — 开始/停止录像命令封装 + 响应超时重发(2次)
-  CamStatus.mc      — 解析 fff4 上 CameraStatus(~10Hz) 遥测：录制中标志、电量
-  DJIControlField.mc— DataField 主体：生命周期触发、状态 UI(未配对/已连接/录制中/故障)、振动提示
+shared/source/
+  DjiProtocol.mc    — 0xAA 帧编解码 (CRC16/CRC32)、命令构造、状态与机型解析
+  CameraClient.mc   — BleDelegate + 状态机：扫描、配对、自动重连、发送队列、心跳
+datafield/source/
+  DJIControlApp.mc  — AppBase 入口壳（持有 CameraClient 生命周期）
+  DJIControlField.mc— DataField 主体：生命周期触发、状态 UI、振动提示
 ```
 
 ### 5.2 骨架代码（示意，API 细节以 SDK 为准）
@@ -210,7 +212,7 @@ class DJIControlField extends WatchUi.DataField {
 2. 首次配对时相机屏幕会弹确认/PIN——一次性。
 3. 设置：**自动关机改为"从不"或最长**（BLE 连接期间建议不睡）；长时间运动建议 USB 充电宝供电；提前设好录像参数（分辨率/帧率/增稳），手表只管开始/停止。
 4. 使用时确保 Mimo App 未连接相机（BLE 单主机）。
-5. 存储/电池余量自查习惯：字段上可以顺带显示从遥测拿到的电量。
+5. 存储/电池余量自查：长时录制前在相机屏幕确认（字段上不显示电量/SD）。
 
 ---
 
@@ -219,11 +221,11 @@ class DJIControlField extends WatchUi.DataField {
 | 阶段 | 内容 | 产出 | 预估 |
 |------|------|------|------|
 | M0 | 环境与可行性自查：确认手表在 GoPro 官方 App 兼容列表；装 CIQ SDK；跑通"Hello Data Field"侧载 | 手表上能显示自制数据字段 | 0.5 天 |
-| M1 | ~~协议实测~~ **已完成**：协议改用 DJI 官方 R SDK 协议，命令字节全部来自官方文档，CRC 已用官方 11 个测试帧验证（`tools/validate_crc.py`） | `refs/demo/` + 实现代码 | 0（已完成） |
-| M2 | 手表端 BLE：profile 注册、扫描/配对/绑定重连、fff5 写入 / fff4 订阅 | **已实现**（`CameraClient.mc`），待真机验证 | 已编码 |
-| M3 | 协议编解码 + 录像命令 + 超时重发 + 状态推送解析 | **已实现**（`DjiProtocol.mc`），待真机验证 | 已编码 |
-| M4 | 数据字段集成：onTimerStart/onTimerStop 触发、状态 UI、振动提示、暂停策略、异常路径（相机关机/断连/没电） | 完整体验，运动全程无感联动 | 1~2 天 |
-| M5 | 真机长测（跑步实测数周）、边界打磨；可选上架 Connect IQ Store | 稳定版 | 1 周（挂机观察） |
+| M1 | ~~协议实测~~ **已完成**：协议改用 DJI 官方 R SDK 协议，命令字节全部来自官方文档，CRC 已用官方 11 个测试帧验证（`tools/validate_crc.py`） | 实现代码（`shared/`） | 0（已完成） |
+| M2 | 手表端 BLE：profile 注册、扫描/配对/绑定重连、fff5 写入 / fff4 订阅 | **已实现**（`CameraClient.mc`），已在 FR255 + Action 4 验证 | 已完成 |
+| M3 | 协议编解码 + 录像命令 + 超时重发 + 状态推送解析 | **已实现**（`DjiProtocol.mc`），已在 FR255 + Action 4 验证 | 已完成 |
+| M4 | 数据字段集成：onTimerStart/onTimerStop 触发、状态 UI、振动提示、暂停策略、异常路径（相机关机/断连/没电） | **已实现**（`DJIControlField.mc`），单行状态 UI | 已完成 |
+| M5 | 真机长测（跑步实测数周）、边界打磨；Connect IQ Store 上架 | beta 包与商店素材已就绪 | 进行中 |
 
 ---
 
