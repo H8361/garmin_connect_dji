@@ -56,6 +56,10 @@ class TestApp extends Application.AppBase {
         System.println("DJI: onRecordResult(仅记录) " + success + " " + msg);
     }
 
+    function onCameraModel(model as Number) {
+        System.println("DJI: onCameraModel(仅记录) model=0x" + model);
+    }
+
     function vibe(ok as Boolean) {
         try {
             if (ok) {

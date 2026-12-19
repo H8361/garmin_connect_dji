@@ -10,6 +10,8 @@
 # 注意: 输出文件名必须是 8.3 格式 (主名≤8字符)!
 #       Garmin 手表 U 盘安装(GARMIN/APPS)会静默删除长文件名的 PRG — 不装、不报错。
 #       应用在手表上显示的名字来自 manifest(@Strings.AppName), 与文件名无关。
+# -r: release 构建, 剥离 PRG 内嵌调试信息 (~124KB -> ~21KB)。崩溃符号化不受影响:
+#     monkeyc 仍会另存 bin/*.PRG.debug.xml, tools/symbolicate.py 读的是那个外部文件。
 # ============================================================================
 set -e
 cd "$(dirname "$0")"
@@ -36,10 +38,10 @@ OUT=bin
 mkdir -p "$OUT"
 
 echo "== 编译数据字段 (datafield) -> $OUT/DJIFIELD.PRG =="
-"$MC" -f datafield/monkey.jungle -d "$DEVICE" -y "$KEY" -w -o "$OUT/DJIFIELD.PRG"
+"$MC" -f datafield/monkey.jungle -d "$DEVICE" -y "$KEY" -w -r -o "$OUT/DJIFIELD.PRG"
 
 echo "== 编译测试 App (testapp) -> $OUT/DJITEST.PRG =="
-"$MC" -f testapp/monkey.jungle -d "$DEVICE" -y "$KEY" -w -o "$OUT/DJITEST.PRG"
+"$MC" -f testapp/monkey.jungle -d "$DEVICE" -y "$KEY" -w -r -o "$OUT/DJITEST.PRG"
 
 echo "== 完成 =="
 ls -la "$OUT"/*.PRG

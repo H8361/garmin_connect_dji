@@ -10,6 +10,7 @@
 //   onCameraState(state as Number)            连接状态变化
 //   onCameraStatus(status as Dictionary)      相机状态推送 (1D02)
 //   onRecordResult(success as Boolean, msg)   录像控制命令结果
+//   onCameraModel(model as Number)            握手识别到的机型 (可选, 回调带 try/catch)
 // ============================================================================
 
 import Toybox.BluetoothLowEnergy;
@@ -141,6 +142,7 @@ class CameraClient {
     // ---- 相机状态 ----
     var mRecording;
     var mCameraStatus;
+    var mCameraModel;        // 握手识别到的机型 (DJI_MODEL_*, UNKNOWN=未识别)
     var mConnectingDeadline; // CONNECTING 状态超时兜底
 
     // ---- 周期心跳 (两种驱动方式) ----
@@ -168,6 +170,7 @@ class CameraClient {
         mWriteBusy = false;
         mRecording = false;
         mCameraStatus = null;
+        mCameraModel = DJI_MODEL_UNKNOWN;
         mConnectingDeadline = 0;
         mTimerOn = false;
         if (mUseTimer) {
@@ -193,6 +196,8 @@ class CameraClient {
         }
         mStarted = true;
         try {
+            // 真机实测 SECURE_PAIR_BOND 会导致 connecting→retry 连不上, 已回退。
+            // DEFAULT 是 Action 4 上验证通过的配置, 不要随意改。
             BluetoothLowEnergy.setConnectionStrategy(BluetoothLowEnergy.CONNECTION_STRATEGY_DEFAULT);
         } catch (e) {
             log("setConnectionStrategy 不可用: " + e.getErrorMessage());
@@ -282,6 +287,10 @@ class CameraClient {
 
     function getCameraStatus() as Dictionary or Null {
         return mCameraStatus;
+    }
+
+    function getCameraModel() as Number {
+        return mCameraModel;
     }
 
     // =========================================================================
@@ -573,6 +582,11 @@ class CameraClient {
                     // 官方写法 (NordicThingy52 示例): ByteArray 字面量
                     cccd.requestWrite([0x01, 0x00]b);
                     mWriteBusy = true; // GATT 忙: CCCD 完成回调后由 pumpQueue 发送连接请求
+                    // CCCD 写不经过 pumpQueue, 必须在此刷新 mLastSendAt。
+                    // 否则写卡死保护 (onTickInner) 拿陈旧时间立即误判超时, 提前泵队列发
+                    // 连接请求, 与尚未完成的 CCCD 写争抢 GATT 通道 -> "Operation already
+                    // in Progress" -> 连接请求前几片丢失 -> 白等 3.7s 靠重发才连上。
+                    mLastSendAt = System.getTimer();
                     log("CCCD 订阅请求已发");
                 } catch (e2) {
                     log("CCCD 写入异常: " + e2.getErrorMessage());
@@ -714,7 +728,19 @@ class CameraClient {
             if (mPending != null && mPending.get(:kind) == :connect) {
                 mPending = null;
             }
-            log("相机允许连接 (相机请求 seq=0x" + mfgHexHex2(f.get(:seq)) + ")");
+            // 阶段2: 机型 device_id 只解析一次, 既进 log 也通知上层。
+            // FR255 堆紧张: 复用同一个 model 值, 不新增 hex 拼接/log 调用 (避免 OOM)。
+            // djiDetectCameraModel 为纯读取(自带 null/size 保护), 不会抛异常。
+            var model = djiDetectCameraModel(payload);
+            mCameraModel = model;
+            log("相机允许连接 seq=0x" + mfgHexHex2(f.get(:seq))
+                + " model=0x" + mfgHexHex2(model));
+            // onCameraModel 是新增 duck-typing 方法: try/catch 保证旧 listener 未实现也不崩。
+            try {
+                mListener.onCameraModel(model);
+            } catch (e) {
+                // 监听方未实现机型回调, 忽略 (机型仍存于 mCameraModel 可查)
+            }
             // 判决实验: 保持通知开启, 相机握手后若推送, 观察是否仍崩溃
             var ack = djiBuildFrame(0x00, DJI_CMD_CONNECT, DJI_ACK_NO_RESPONSE,
                 djiBuildConnectAckPayload(0x00, 0x00), f.get(:seq));
@@ -807,9 +833,11 @@ class CameraClient {
             desc.requestWrite(valueBytes);
             log("DESC 写入已发");
         } catch (e) {
+            // 异常路径禁止同步回调 pumpQueue(): 会形成 sendNow↔pumpQueue 递归,
+            // 队列较长或写持续失败时导致栈溢出。mWriteBusy 已置 false,
+            // 重试交由心跳 compute()/onTick() 驱动, 不在异常栈内展开。
             log("DESC 写入异常: " + e.getErrorMessage());
             mWriteBusy = false;
-            pumpQueue();
         }
     }
 
@@ -868,9 +896,11 @@ class CameraClient {
             mWriteChar.requestWrite(ba, { :writeType => writeType });
             log("写入调用返回");
         } catch (e) {
+            // 同上: 禁止在异常路径同步回调 pumpQueue(), 否则与调用方形成
+            // sendNow↔pumpQueue 递归直至栈溢出。mWriteBusy 置 false 后,
+            // 队列由心跳 onCompute()/onTick() 的 onTickInner 继续兜底驱动。
             log("写入异常: " + e.getErrorMessage());
             mWriteBusy = false;
-            pumpQueue();
         }
     }
 
@@ -991,8 +1021,11 @@ class CameraClient {
     }
 
     function log(msg as String) {
-        System.println("DJI: " + msg);
-        mLog.add(System.getTimer() + " " + msg);
+        // 时间戳只算一次并复用: println 与内存日志共用同一行, 拼接次数与改动前相同,
+        // 不增加 BLE 回调链的临时字符串分配 (FR255 OOM 教训)。
+        var line = System.getTimer() + " " + msg;
+        System.println("DJI: " + line);
+        mLog.add(line);
         if (mLog.size() > 6) {
             mLog = mLog.slice(mLog.size() - 6, mLog.size());
         }

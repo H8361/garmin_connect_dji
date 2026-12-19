@@ -51,4 +51,10 @@ class DJIControlApp extends Application.AppBase {
             mField.onRecordResult(success, msg);
         }
     }
+
+    function onCameraModel(model as Number) {
+        if (mField != null) {
+            mField.onCameraModel(model);
+        }
+    }
 }

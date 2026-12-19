@@ -1,10 +1,12 @@
 @echo off
 rem ============================================================================
-rem build.bat - build DJI Cam Control PRGs (double-click or run from cmd)
+rem build.bat - build DJI AutoRec PRGs (double-click or run from cmd)
 rem Usage:   build.bat [device_id]      (default: fr255, e.g. build.bat fenix7)
 rem Output:  bin\DJIFIELD.PRG (data field) + bin\DJITEST.PRG (test app)
 rem Install: copy PRG to watch USB drive GARMIN\APPS\ (8.3 filename required,
 rem          already satisfied). Eject safely before unplugging.
+rem -r: release build, strips embedded debug info (~124KB -> ~21KB). Crash
+rem      symbolication still works via bin\*.PRG.debug.xml (tools/symbolicate.py).
 rem ============================================================================
 
 setlocal
@@ -41,11 +43,11 @@ if not exist "%MC%" (
 if not exist "%ROOT%bin" mkdir "%ROOT%bin"
 
 echo == Building data field: bin\DJIFIELD.PRG  [%DEVICE%] ==
-call "%MC%" -f "%ROOT%datafield\monkey.jungle" -d %DEVICE% -y "%KEY%" -w -o "%ROOT%bin\DJIFIELD.PRG"
+call "%MC%" -f "%ROOT%datafield\monkey.jungle" -d %DEVICE% -y "%KEY%" -w -r -o "%ROOT%bin\DJIFIELD.PRG"
 if errorlevel 1 goto :fail
 
 echo == Building test app: bin\DJITEST.PRG  [%DEVICE%] ==
-call "%MC%" -f "%ROOT%testapp\monkey.jungle" -d %DEVICE% -y "%KEY%" -w -o "%ROOT%bin\DJITEST.PRG"
+call "%MC%" -f "%ROOT%testapp\monkey.jungle" -d %DEVICE% -y "%KEY%" -w -r -o "%ROOT%bin\DJITEST.PRG"
 if errorlevel 1 goto :fail
 
 echo.

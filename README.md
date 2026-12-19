@@ -23,7 +23,7 @@ Design notes: **[English](DESIGN.md)** | [简体中文](DESIGN.zh-CN.md)
 ```
 ┌──────────────────────────── Garmin watch ─────────────────────────┐
 │  Native sport profile (cycling/running…)                           │
-│   └─ Data field [DJI Cam Control]                                  │
+│   └─ Data field [DJI AutoRec]                                  │
 │        ├─ AppBase shell: owns the connection lifecycle             │
 │        ├─ View: timer events drive record commands + 1 Hz drawing  │
 │        └─ Heartbeat: compute() on data fields, Timer in apps       │
@@ -60,7 +60,7 @@ app page in the Connect IQ Store and look at "Compatible Devices".
 1. Download `DJIFIELD.PRG` from [Releases](../../releases) and copy it to the watch's
    USB drive under `GARMIN\APPS\` (**keep the 8.3 filename**, eject safely);
 2. Long-press UP → Activities & Apps → Cycling → Activity Options → Data Screens →
-   add the **DJI Cam Control** field;
+   add the **DJI AutoRec** field;
 3. Power on the camera (wireless connection ON, screen awake, phone Mimo disconnected);
 4. Start the workout timer → the camera starts recording; stop/save → recording stops.
    **Pausing the timer does NOT stop recording.**

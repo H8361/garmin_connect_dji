@@ -49,6 +49,31 @@ const DJI_DEVICE_ID_WATCH   = 0x12345678; // 手表端 device_id (官方测试�
 const DJI_DEVICE_ID_RECORD  = 0x33FF0000; // 拍录控制命令帧 device_id (照抄官方 demo 实现)
 const DJI_DEVICE_ID_ACTION4 = 0xFF33;     // Osmo Action 4 的相机 device_id
 
+// ---- 相机机型常量 (protocol_data_segment_CN.md 设备 ID 表) ----
+// 阶段1只用于观测: 相机在 0019 连接请求 payload[0..3] 自报 device_id。
+const DJI_MODEL_A4   = 0xFF33; // Osmo Action 4
+const DJI_MODEL_A5P  = 0xFF44; // Osmo Action 5 Pro
+const DJI_MODEL_A6   = 0xFF55; // Osmo Action 6
+const DJI_MODEL_360  = 0xFF66; // Osmo 360
+const DJI_MODEL_UNKNOWN = 0x0000;
+
+// 从 0019 连接请求 payload 的前 4 字节识别相机机型。
+// device_id 为 uint32 小端; 文档表格给的是低 16 位 (0xFF33 等), 但真机上报的
+// 32 位值可能是 0x0000FF33, 也可能是 0xFF330000 等, 故同时比对高/低 16 位。
+// 纯读取、无副作用: 观测失败返回 UNKNOWN, 绝不抛异常打断握手。
+function djiDetectCameraModel(payload as Array<Number>) as Number {
+    if (payload == null || payload.size() < 4) {
+        return DJI_MODEL_UNKNOWN;
+    }
+    var lo = payload[0] | (payload[1] << 8);   // 小端低 16 位
+    var hi = payload[2] | (payload[3] << 8);   // 小端高 16 位
+    if (lo == DJI_MODEL_A4   || hi == DJI_MODEL_A4)   { return DJI_MODEL_A4; }
+    if (lo == DJI_MODEL_A5P  || hi == DJI_MODEL_A5P)  { return DJI_MODEL_A5P; }
+    if (lo == DJI_MODEL_A6   || hi == DJI_MODEL_A6)   { return DJI_MODEL_A6; }
+    if (lo == DJI_MODEL_360  || hi == DJI_MODEL_360)  { return DJI_MODEL_360; }
+    return DJI_MODEL_UNKNOWN;
+}
+
 // ---- 相机状态推送 (1D02) 字段含义 ----
 const DJI_CAM_STATUS_RECORDING = 0x03; // 拍照或录像中
 const DJI_CAM_POWER_SLEEP      = 0x03; // 休眠模式

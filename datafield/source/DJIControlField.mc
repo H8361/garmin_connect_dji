@@ -20,12 +20,16 @@ class DJIControlField extends WatchUi.DataField {
     var mClient;
     var mStatus;       // 最近一次 1D02 相机状态
     var mStateText;
+    var mModelText;    // 机型缩写 (A4/A5P/A6/360); 未识别留空
+    var mDiagModel;    // 诊断: 机型值变化时打印一次
     var mRecordMsg;    // 最近一次命令结果提示
     var mPendingVibe;  // 延后振动: 1=成功/连接, -1=失败
 
     function initialize(client) {
         WatchUi.DataField.initialize();
         mStateText = "INIT";
+        mModelText = "";
+        mDiagModel = -1;
         mRecordMsg = "";
         mPendingVibe = 0;
         mClient = client; // CameraClient 由 DJIControlApp (AppBase 壳) 创建并传入
@@ -53,6 +57,20 @@ class DJIControlField extends WatchUi.DataField {
         mPendingVibe = success ? 1 : -1;
     }
 
+    // 握手识别到机型 (保留回调作为通知, 但绘制不依赖它: 握手时本字段可能尚未
+    // 创建/就绪, 回调会静默丢失。实际显示改由 onUpdate 从 client 拉取机型)。
+    function onCameraModel(model as Number) {
+        mModelText = modelText(model);
+    }
+
+    function modelText(model as Number) as String {
+        if (model == DJI_MODEL_A4)   { return "A4"; }
+        if (model == DJI_MODEL_A5P)  { return "A5P"; }
+        if (model == DJI_MODEL_A6)   { return "A6"; }
+        if (model == DJI_MODEL_360)  { return "360"; }
+        return ""; // 未知机型留空, 不把 "DJI" 字样加回屏幕
+    }
+
     function vibe(ok as Boolean) {
         try {
             if (ok) {
@@ -67,21 +85,15 @@ class DJIControlField extends WatchUi.DataField {
     }
 
     function stateText(state as Number) as String {
-        switch (state) {
-        case CAM_IDLE:
-            return "OFF";
-        case CAM_SCANNING:
-            return "SCAN";
-        case CAM_CONNECTING:
-            return "CONN";
-        case CAM_BLE_READY:
-            return "SETUP";
-        case CAM_READY:
-            return "LINK";
-        case CAM_FAILED:
-            return "FAIL";
+        // 连接过程统一显示 connecting, 失败显示 retry, 就绪显示 connected。
+        // 不再暴露 SCAN/CONN/SETUP 等内部步骤 (用户看不到进度细节, 只要一个明确状态)。
+        if (state == CAM_FAILED) {
+            return "retry";
         }
-        return "?";
+        if (state == CAM_READY) {
+            return "connected";
+        }
+        return "connecting";
     }
 
     // 系统每秒调用 (字段可见时): 驱动客户端心跳 (重发/超时/队列兜底)
@@ -118,55 +130,60 @@ class DJIControlField extends WatchUi.DataField {
         var h = dc.getHeight();
         var cx = w / 2;
 
+        // 机型缩写: 直接从 client 拉取 (不依赖握手时的回调时序), 合并进中部状态行显示
+        var model = mClient.getCameraModel();
+        // 诊断: 机型值变化时打印一次 (不刷屏)
+        if (model != mDiagModel) {
+            mDiagModel = model;
+            System.println("DJI: 机型拉取 model=" + model + " text=" + modelText(model));
+        }
+        var mtxt = (model != DJI_MODEL_UNKNOWN) ? modelText(model) : "";
+        var prefix = (mtxt.length() > 0) ? (mtxt + " · ") : ""; // 中点分隔: A4 · connected
+
         var recording = mClient.isRecording();
-        var linked = (mClient.getState() == CAM_READY);
+        var state = mClient.getState();
 
-        // 顶部: 连接状态
-        dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_BLACK);
-        dc.drawText(cx, 0, Graphics.FONT_XTINY, "DJI " + mStateText,
-            Graphics.TEXT_JUSTIFY_CENTER);
-
-        // 中部: 录制状态
+        // 中部: 单一状态大字 (不再显示 DJI 字样, 只保留连接/录制状态)
+        //   录制中  -> Rec + 时长
+        //   失败    -> retry
+        //   已连接  -> connected
+        //   连接中  -> connecting
         var midY = h / 2 - 16;
         if (recording) {
+            // Rec + 录制时长 (时长来自相机状态推送, 无推送时只显示 Rec)
             dc.setColor(Graphics.COLOR_RED, Graphics.COLOR_BLACK);
-            dc.fillRectangle(cx - 44, midY + 4, 10, 10);
-            dc.drawText(cx - 22, midY, Graphics.FONT_SMALL, "REC",
+            dc.fillRectangle(cx - 46, midY + 4, 10, 10);
+            dc.drawText(cx - 26, midY, Graphics.FONT_TINY, "Rec",
                 Graphics.TEXT_JUSTIFY_LEFT);
-            // 录制时长 (来自相机状态推送)
             var t = -1;
             if (mStatus != null && mStatus.get(:recordTimeSec) != null) {
                 t = mStatus.get(:recordTimeSec);
             }
             if (t >= 0) {
-                dc.drawText(cx + 20, midY, Graphics.FONT_XTINY, fmtTime(t),
+                dc.drawText(cx + 18, midY, Graphics.FONT_XTINY, fmtTime(t),
                     Graphics.TEXT_JUSTIFY_LEFT);
             }
         } else {
-            dc.setColor(linked ? Graphics.COLOR_WHITE : Graphics.COLOR_DK_GRAY, Graphics.COLOR_BLACK);
-            dc.drawText(cx, midY, Graphics.FONT_SMALL, "STBY",
-                Graphics.TEXT_JUSTIFY_CENTER);
-        }
-
-        // 底部: 相机电量 / SD 卡剩余 / 命令结果
-        var line = "";
-        if (mStatus != null) {
-            var bat = mStatus.get(:battery);
-            var sd = mStatus.get(:remainCapacityMb);
-            if (bat != null) {
-                line = "BAT " + bat + "%";
+            // 未录制: 显示连接状态 (connecting / retry / connected)
+            var color = Graphics.COLOR_DK_GRAY;
+            if (state == CAM_READY) {
+                color = Graphics.COLOR_WHITE;
+            } else if (state == CAM_FAILED) {
+                color = Graphics.COLOR_RED;
             }
-            if (sd != null && sd > 0) {
-                line = line + "  SD " + (sd / 1024) + "G";
+            dc.setColor(color, Graphics.COLOR_BLACK);
+            var just = Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER;
+            var yc = h / 2; // 垂直中心 (VCENTER 下 y 即文字中心, 不偏上)
+            if (prefix.length() > 0) {
+                // A4 前缀用更小的 XTINY, 状态字保持 TINY; 两段各自定位使整行水平居中。
+                // XTINY 字高比 TINY 小, VCENTER 下基线偏高, 前缀下移 2px 使视觉齐平。
+                var wPrefix = dc.getTextWidthInPixels(prefix, Graphics.FONT_XTINY);
+                var wState = dc.getTextWidthInPixels(mStateText, Graphics.FONT_TINY);
+                dc.drawText(cx - wState / 2, yc + 2, Graphics.FONT_XTINY, prefix, just);
+                dc.drawText(cx + wPrefix / 2, yc, Graphics.FONT_TINY, mStateText, just);
+            } else {
+                dc.drawText(cx, yc, Graphics.FONT_TINY, mStateText, just);
             }
-        }
-        if (mRecordMsg.length() > 0) {
-            line = mRecordMsg;
-        }
-        if (line.length() > 0) {
-            dc.setColor(Graphics.COLOR_LT_GRAY, Graphics.COLOR_BLACK);
-            dc.drawText(cx, h - 16, Graphics.FONT_XTINY, line,
-                Graphics.TEXT_JUSTIFY_CENTER);
         }
     }
 

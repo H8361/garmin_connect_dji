@@ -47,3 +47,7 @@ __pycache__/
 .idea/
 Thumbs.db
 .DS_Store
+
+# ===== AI 工具内部数据/会话产物 (不入库) =====
+.workbuddy/
+*.miora

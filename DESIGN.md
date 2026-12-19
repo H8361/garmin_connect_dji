@@ -66,7 +66,7 @@ list**, which is the key to this design.
 ```
 ┌──────────────────────────── Garmin watch ─────────────────────────┐
 │  Native sport profile (running/cycling/trail…)                     │
-│   └─ Data screen hosts [DJI Cam Control data field]                │
+│   └─ Data screen hosts [DJI AutoRec data field]                │
 │        ├─ timer start onStart/onTimerStart ──→ "start recording"   │
 │        ├─ timer stop/exit onStop ──────────→ "stop recording"      │
 │        └─ status display: link state / recording / battery;        │
